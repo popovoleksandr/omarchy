@@ -133,6 +133,7 @@
   "agents.windowMonthly": "Monthly",
   "agents.windowSession": "Session",
   "agents.windowSpendLimit": "Spend limit",
+  "agents.windowTimeElapsed": "Time elapsed: %1%",
   "agents.windowUsed": "%1: %2% used",
   "agents.windowUsedResets": "%1: %2% used · resets in %3",
   "agents.windowWeekly": "Weekly",

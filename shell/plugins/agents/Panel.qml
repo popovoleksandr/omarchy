@@ -144,6 +144,11 @@ Panel {
   // panel keeps telling the truth while it sits open.
   property double nowMs: Date.now()
 
+  // The line on each limit meter marking how much of its window has gone,
+  // on unless the panel's shell.json entry sets "showPace": false (or "false",
+  // as `omarchy bar set` writes it without --json).
+  readonly property bool showPace: String(setting("showPace", true)) !== "false"
+
 
   // The keyboard walks everything on the page that does something, in
   // reading order, one row at a time: the hero's button, then each line's
@@ -1598,11 +1603,35 @@ Panel {
   function limitWindow(label, percent, resetAt, title) {
     var reset = new Date(String(resetAt || "")).getTime()
     var expired = isFinite(reset) && reset <= root.nowMs
+    var shown = String(title || "") !== "" ? String(title) : windowTitle(label)
     return {
-      title: String(title || "") !== "" ? String(title) : windowTitle(label),
+      title: shown,
       percent: expired ? 0 : Number(percent),
-      resetAt: expired ? "" : String(resetAt || "")
+      resetAt: expired ? "" : String(resetAt || ""),
+      startMs: expired ? -1 : windowStartMs(shown, label, reset)
     }
+  }
+
+  // When a window began, worked back from its reset, so its meter can mark
+  // how much of its time has gone. The title says which kind of window it is,
+  // and the label how long a session runs ("Session (5-hour)", "30m window").
+  // A month is the calendar month before the reset, not 30 days. -1 when the
+  // length isn't known.
+  function windowStartMs(title, label, reset) {
+    if (!isFinite(reset)) return -1
+    var part = scopedPart(title)
+    var kind = part ? part.window : String(title || "")
+    if (kind === "Monthly") {
+      var start = new Date(reset)
+      var day = start.getUTCDate()
+      start.setUTCMonth(start.getUTCMonth() - 1)
+      // A reset on the 31st follows one on the last day of a shorter month.
+      if (start.getUTCDate() !== day) start.setUTCDate(0)
+      return start.getTime()
+    }
+    var span = windowSpanMs(label)
+    if (kind === "Weekly" && span <= 0) span = 7 * 24 * 3600 * 1000
+    return (kind === "Session" || kind === "Weekly") && span > 0 ? reset - span : -1
   }
 
   function limitWindows(p) {
@@ -1660,6 +1689,15 @@ Panel {
       if (!best || windows[i].percent > best.percent) best = windows[i]
     }
     return best
+  }
+
+  // How much of a window's time has gone, 0..1, or -1 when its start isn't
+  // known. A start still ahead means its length was misread, so no mark.
+  function windowElapsed(w) {
+    if (!w || !(w.startMs > 0) || w.resetAt === "") return -1
+    var reset = new Date(w.resetAt).getTime()
+    if (!isFinite(reset) || reset <= w.startMs || root.nowMs < w.startMs) return -1
+    return Math.min(1, (root.nowMs - w.startMs) / (reset - w.startMs))
   }
 
   function resetMsFor(w) {
@@ -3928,7 +3966,8 @@ Panel {
 
   // One line per limit window: title, meter, percentage, and reset. A
   // model-scoped allowance on the same clock ("Fable" on Weekly) is a marker
-  // on this row's meter, named in the row's tooltip.
+  // on this row's meter, named in the row's tooltip, and a thin line marks
+  // how much of the window's time has gone.
   component CompactLimit: Item {
     id: compact
     property var window: null
@@ -3940,6 +3979,7 @@ Panel {
     readonly property var scoped: window && window.scoped ? window.scoped : []
     readonly property bool alarming: window && window.percent >= 0.9
     readonly property real resetMs: root.resetMsFor(window)
+    readonly property real elapsed: root.showPace ? root.windowElapsed(window) : -1
     implicitHeight: Math.max(compactTitle.implicitHeight, compactValue.implicitHeight)
 
     HoverHandler { id: compactHover }
@@ -3954,6 +3994,8 @@ Panel {
           lines.push(compact.resetMs > 0
             ? Commons.I18n.t("agents.windowUsedResets").arg(windowName).arg(used).arg(root.formatDuration(compact.resetMs))
             : Commons.I18n.t("agents.windowUsed").arg(windowName).arg(used))
+          if (compact.elapsed >= 0)
+            lines.push(Commons.I18n.t("agents.windowTimeElapsed").arg(Commons.I18n.formatNumber(Math.round(compact.elapsed * 100))))
         }
         if (compact.stale)
           lines.push(compact.fetchedAt > 0 && root.nowMs - compact.fetchedAt > 60000
@@ -3985,6 +4027,7 @@ Panel {
       value: compact.window ? compact.window.percent : -1
       alarming: compact.alarming
       markers: compact.scoped
+      pace: compact.elapsed
     }
 
     // Sized to the widest time left ("19h 40m"), so every meter ends in the
@@ -4029,6 +4072,11 @@ Panel {
     // Other allowances on the same clock, drawn as ticks across the track.
     property var markers: []
 
+    // How much of the window's time has gone, 0..1, drawn as a thin line: a
+    // fill short of it is usage under the even pace that lasts the window,
+    // past it over. -1 draws none.
+    property real pace: -1
+
     implicitHeight: thickness
 
     Rectangle {
@@ -4049,6 +4097,17 @@ Panel {
       Behavior on width {
         NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic }
       }
+    }
+
+    // Thinner and dimmer than an allowance's tick, so the two read apart.
+    Rectangle {
+      visible: meter.pace >= 0
+      width: Math.max(1, Math.round(meter.thickness * 0.25))
+      height: meter.thickness * 2.5
+      anchors.verticalCenter: meterTrack.verticalCenter
+      readonly property real along: root.clamp(meterTrack.width * root.clamp(meter.pace, 0, 1) - width / 2, 0, meterTrack.width - width)
+      x: LayoutMirroring.enabled ? meterTrack.width - width - along : along
+      color: root.dim
     }
 
     Repeater {

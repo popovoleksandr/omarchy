@@ -69,15 +69,15 @@ assertDeepEqual(
     { label: 'Opus 5 (1M context) Weekly', title: 'Opus 5 (1M context) Weekly', percent: 0.42, resetsAt: '' }
   ] }),
   [
-    { title: 'Session', percent: 0.78, resetAt: '' },
-    { title: 'Opus 5 (1M context) Weekly', percent: 0.42, resetAt: '' }
+    { title: 'Session', percent: 0.78, resetAt: '', startMs: -1 },
+    { title: 'Opus 5 (1M context) Weekly', percent: 0.42, resetAt: '', startMs: -1 }
   ],
   'agents panel titles a limit off the collector when it states one'
 )
 
 assertDeepEqual(
   limitWindows({ limits: [{ label: 'Weekly (7-day)', percent: 0.12, resetsAt: '' }] }),
-  [{ title: 'Weekly', percent: 0.12, resetAt: '' }],
+  [{ title: 'Weekly', percent: 0.12, resetAt: '', startMs: -1 }],
   'agents panel still reads a window out of a label that carries no title'
 )
 
@@ -85,7 +85,7 @@ const resetAt = new Date(panelRoot.nowMs + 1000).toISOString()
 const measured = { limits: [{ label: 'Session (5-hour)', percent: 0.78, resetsAt: resetAt }] }
 assertEqual(limitWindows(measured)[0].percent, 0.78, 'usage remains until the reset time')
 panelRoot.nowMs += 1000
-assertDeepEqual(limitWindows(measured), [{ title: 'Session', percent: 0, resetAt: '' }], 'usage resets at the deadline while the panel stays open')
+assertDeepEqual(limitWindows(measured), [{ title: 'Session', percent: 0, resetAt: '', startMs: -1 }], 'usage resets at the deadline while the panel stays open')
 assertEqual(measured.limits[0].percent, 0.78, 'display reset leaves the measured record intact')
 
 // A model's weekly allowance rides under the Weekly row; one whose window has
@@ -98,9 +98,9 @@ assertDeepEqual(
     { label: 'Opus Monthly', title: 'Opus Monthly', percent: 0.5, resetsAt: '' }
   ] }),
   [
-    { title: 'Session', percent: 0.94, resetAt: '', scoped: [] },
-    { title: 'Weekly', percent: 0.25, resetAt: 'w', scoped: [{ title: 'Fable', percent: 0.09, resetAt: 'w' }] },
-    { title: 'Opus Monthly', percent: 0.5, resetAt: '', scoped: [] }
+    { title: 'Session', percent: 0.94, resetAt: '', startMs: -1, scoped: [] },
+    { title: 'Weekly', percent: 0.25, resetAt: 'w', startMs: -1, scoped: [{ title: 'Fable', percent: 0.09, resetAt: 'w' }] },
+    { title: 'Opus Monthly', percent: 0.5, resetAt: '', startMs: -1, scoped: [] }
   ],
   'agents panel shows a model-scoped window under the window it runs on'
 )
@@ -113,7 +113,7 @@ assertDeepEqual(
     { label: 'Weekly (7-day)', title: 'Weekly', percent: 0.6, resetsAt: '' },
     { label: 'Claude/GPT Weekly', title: 'Claude/GPT Weekly', percent: 1, resetsAt: '' }
   ] }),
-  { title: 'Weekly', percent: 0.6, resetAt: '', scoped: [{ title: 'Claude/GPT', percent: 1, resetAt: '' }] },
+  { title: 'Weekly', percent: 0.6, resetAt: '', startMs: -1, scoped: [{ title: 'Claude/GPT', percent: 1, resetAt: '' }] },
   'agents panel judges room by the rows, not a model-scoped allowance under one'
 )
 assertEqual(
@@ -124,6 +124,28 @@ assertEqual(
   'Opus Monthly',
   'agents panel still judges by a model-scoped window that is a row of its own'
 )
+JS
+
+# A meter marks how much of its window's time has gone, worked back from the
+# reset by the window's length: a month by the calendar, a session by its label.
+run_node_test <<'JS'
+const fs = require('fs')
+const source = fs.readFileSync(root + '/shell/plugins/agents/Panel.qml', 'utf8')
+const panelRoot = { nowMs: Date.parse('2026-03-01T00:00:00Z') }
+const start = source.indexOf('function windowIsLong')
+const end = source.indexOf('function resetMsFor')
+eval(source.slice(start, end).replaceAll('root.nowMs', 'panelRoot.nowMs'))
+
+const hour = 3600 * 1000
+const at = (label, resetsAt, title) => limitWindows({ limits: [{ label, title, percent: 0.1, resetsAt }] })[0]
+const weekly = at('Weekly (7-day)', new Date(panelRoot.nowMs + 3.5 * 24 * hour).toISOString())
+assertEqual(windowElapsed(weekly), 0.5, 'half a week in marks the middle of a weekly meter')
+assertEqual(windowElapsed(at('Included total', new Date(panelRoot.nowMs + 42 * hour).toISOString(), 'Weekly')), 0.75, 'a window titled Weekly runs seven days')
+assertEqual(windowElapsed(at('30m window', new Date(panelRoot.nowMs + 15 * 60 * 1000).toISOString())), 0.5, 'a session runs as long as its label says')
+assertEqual(at('Monthly', '2026-03-31T00:00:00Z').startMs, Date.parse('2026-02-28T00:00:00Z'), 'a month ending on the 31st starts on the last day of a shorter one')
+assertEqual(at('Included credits', '2026-03-15T00:00:00Z', 'Monthly').startMs, Date.parse('2026-02-15T00:00:00Z'), 'a monthly window runs a calendar month')
+assertEqual(windowElapsed(at('Spend limit', '2026-03-15T00:00:00Z', 'Spend limit')), -1, 'a window of no known length gets no mark')
+assertEqual(windowElapsed(at('Session (5-hour)', new Date(panelRoot.nowMs + 6 * hour).toISOString())), -1, 'a window that would start later than now was misread, so no mark')
 JS
 
 # The saved order keeps agents where they were put, including ones hidden now.

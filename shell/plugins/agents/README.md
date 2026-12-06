@@ -23,7 +23,12 @@ per local coding model added.
   per limit window: its meter and the time until it resets (the exact percentage
   on hover). A model-scoped allowance on the same clock (Claude's Fable weekly
   limit) is a tick on that window's meter rather than a line of its own; the
-  row's tooltip names it. A lapsed or missing sign-in of an agent the panel
+  row's tooltip names it. A thinner, dimmer line marks how much of the
+  window's time has gone (worked back from its reset: a session by its label,
+  a week as seven days, a month by the calendar), so a fill short of it is
+  usage under the even pace that lasts the window, and one past it is over;
+  the tooltip gives that share too, and `showPace` (see Settings) turns it
+  off. A lapsed or missing sign-in of an agent the panel
   can add (see Adding a subscription; all but Copilot, whose limits are asked
   with `gh`'s sign-in)
   shows a _Sign-in required_ link that signs that account in again from the
@@ -401,6 +406,7 @@ top-level keys can be set with
 | Key | Default | What it does |
 |---|---|---|
 | `refreshIntervalSec` | `900` | How often the usage records regenerate |
+| `showPace` | `true` | `false` hides the line on each limit meter that marks how much of its window has passed |
 | `syncMode` | `"Off"` | `"On"` writes this machine's snapshot and merges the others |
 | `syncDir` | `""` | A folder synced by Syncthing, Dropbox, rsync, … |
 | `syncFileName` | `<hostname>.json` | This machine's snapshot file |
@@ -411,6 +417,7 @@ Numbers need `--json`, or they land in `shell.json` as strings:
 ```bash
 omarchy bar set omarchy.agents refreshIntervalSec 300 --json
 omarchy bar set omarchy.agents syncDir '~/Sync/agent-usage'
+omarchy bar set omarchy.agents showPace false
 ```
 
 Per-agent enablement is nested, and `set` writes its key literally rather
